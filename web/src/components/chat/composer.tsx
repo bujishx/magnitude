@@ -14,7 +14,7 @@ import { submitsChatMessage } from "./keyboard"
 import { SavedFileChip, userPartsText } from "./transcript"
 import { useOpenInPanel } from "../panel/state"
 import { matchingSkills, usePickableSkills } from "./skills"
-import { appendPosition, insertMention, mentionAtCaret, mentionSegments, mentionsAfterInsert, shiftMentions, skillQueryAt } from "./mentions"
+import { appendPosition, deleteMentionAtCaret, insertMention, mentionSegments, mentionsAfterEdit, shiftMentions, skillQueryAt } from "./mentions"
 
 const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript|x-yaml|toml|x-sh))/
 const TEXT_EXTENSIONS = /\.(txt|md|markdown|csv|tsv|json|ya?ml|toml|xml|html?|css|js|jsx|ts|tsx|py|rb|go|rs|java|c|h|cpp|hpp|sh|zsh|ini|cfg|log|sql)$/i
@@ -297,7 +297,7 @@ export function Composer({
       })
       text += inserted
     }
-    commitDraft({ ...draft, text: text + draft.text.slice(caret), mentions: [...mentionsAfterInsert(draft.mentions, caret, text.length - caret), ...occurrences] }, text.length)
+    commitDraft({ ...draft, text: text + draft.text.slice(caret), mentions: [...mentionsAfterEdit(draft.mentions, caret, caret, text.length - caret), ...occurrences] }, text.length)
   }
 
   // A skill picked after typing $ takes the place of what was typed; one picked from the + menu goes after the text.
@@ -468,12 +468,10 @@ export function Composer({
               // A chip goes whole: Backspace after it or Delete before it removes the mention and its space.
               const node = event.currentTarget
               if ((event.key === "Backspace" || event.key === "Delete") && node.selectionStart === node.selectionEnd && !event.nativeEvent.isComposing) {
-                const hit = mentionAtCaret(draft.text, draft.mentions, node.selectionStart, event.key)
+                const hit = deleteMentionAtCaret(draft.text, draft.mentions, node.selectionStart, event.key)
                 if (hit !== undefined) {
                   event.preventDefault()
-                  const text = draft.text.slice(0, hit.from) + draft.text.slice(hit.to)
-                  const others = draft.mentions.filter((occurrence) => occurrence.occurrenceId !== hit.occurrence.occurrenceId)
-                  commitDraft({ ...draft, text, mentions: shiftMentions(draft.text, text, others) }, hit.from)
+                  commitDraft({ ...draft, text: hit.text, mentions: hit.mentions }, hit.caret)
                   return
                 }
               }

@@ -21,41 +21,34 @@ export const shiftMentions = (before: string, after: string, mentions: ReadonlyA
   while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix++
   let suffix = 0
   while (suffix < before.length - prefix && suffix < after.length - prefix && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix++
-  const editEnd = before.length - suffix
-  const delta = after.length - before.length
+  return mentionsAfterEdit(mentions, prefix, before.length - suffix, after.length - prefix - suffix)
+}
+
+/** Replace the range from `from` to `to` with `length` characters, dropping only mentions that overlap the edit. */
+export const mentionsAfterEdit = (mentions: ReadonlyArray<RawMentionOccurrence>, from: number, to: number, length: number): ReadonlyArray<RawMentionOccurrence> => {
+  const delta = length - (to - from)
   return mentions.flatMap((occurrence) => {
     if (!isInline(occurrence)) return [occurrence]
     const { start, end } = occurrence.placement
-    if (end <= prefix) return [occurrence]
-    if (start >= editEnd) return [{ ...occurrence, placement: { _tag: "inline" as const, start: start + delta, end: end + delta } }]
+    if (end <= from) return [occurrence]
+    if (start >= to) return [{ ...occurrence, placement: { _tag: "inline" as const, start: start + delta, end: end + delta } }]
     return []
   })
 }
 
 /**
- * The mentions after `length` characters were inserted at `at`: those before it stay, those from it on move by the
- * inserted length, and one the insertion splits is dropped.
+ * Remove the whole chip and its trailing space. Use its exact range since adjacent mentions can share a prefix.
  */
-export const mentionsAfterInsert = (mentions: ReadonlyArray<RawMentionOccurrence>, at: number, length: number): ReadonlyArray<RawMentionOccurrence> =>
-  mentions.flatMap((occurrence) => {
-    if (!isInline(occurrence)) return [occurrence]
-    const { start, end } = occurrence.placement
-    if (end <= at) return [occurrence]
-    if (start >= at) return [{ ...occurrence, placement: { _tag: "inline" as const, start: start + length, end: end + length } }]
-    return []
-  })
-
-/**
- * The text a Backspace (or Delete) at `caret` removes when it meets a mention: the whole mention and the space
- * after it, so a chip goes in one keystroke.
- */
-export const mentionAtCaret = (text: string, mentions: ReadonlyArray<RawMentionOccurrence>, caret: number, key: "Backspace" | "Delete") => {
+export const deleteMentionAtCaret = (text: string, mentions: ReadonlyArray<RawMentionOccurrence>, caret: number, key: "Backspace" | "Delete") => {
   for (const occurrence of mentions) {
     if (!isInline(occurrence)) continue
     const { start, end } = occurrence.placement
     const spaced = text[end] === " " ? end + 1 : end
     const hit = key === "Backspace" ? caret > start && caret <= spaced : caret >= start && caret < end
-    if (hit) return { occurrence, from: start, to: spaced }
+    if (hit) {
+      const next = text.slice(0, start) + text.slice(spaced)
+      return { text: next, mentions: mentionsAfterEdit(mentions, start, spaced, 0), caret: start }
+    }
   }
   return undefined
 }

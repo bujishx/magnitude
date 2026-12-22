@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { RawMentionOccurrence } from "@magnitudedev/sdk"
-import { appendPosition, insertMention, mentionAtCaret, mentionSegments, mentionsAfterInsert, shiftMentions, skillQueryAt } from "./mentions"
+import { appendPosition, deleteMentionAtCaret, insertMention, mentionSegments, mentionsAfterEdit, shiftMentions, skillQueryAt } from "./mentions"
 
 const skill = { occurrenceId: "s", attachment: { type: "mention_skill" as const, path: "/skills/house-style", name: "house-style" } }
 const file = { occurrenceId: "f", attachment: { type: "mention_file" as const, path: "notes.md" } }
@@ -34,11 +34,27 @@ describe("inline mentions", () => {
 
   it("deletes a whole chip with one Backspace after it or one Delete before it", () => {
     const { text, mention } = insertMention("ask ", 4, 4, skill)
-    expect(mentionAtCaret(text, [mention], text.length, "Backspace")).toMatchObject({ from: 4, to: text.length })
-    expect(mentionAtCaret(text, [mention], 16, "Backspace")).toMatchObject({ from: 4 })
-    expect(mentionAtCaret(text, [mention], 4, "Backspace")).toBeUndefined()
-    expect(mentionAtCaret(text, [mention], 4, "Delete")).toMatchObject({ from: 4, to: text.length })
-    expect(mentionAtCaret(text, [mention], 2, "Delete")).toBeUndefined()
+    expect(deleteMentionAtCaret(text, [mention], text.length, "Backspace")).toMatchObject({ text: "ask ", mentions: [], caret: 4 })
+    expect(deleteMentionAtCaret(text, [mention], 16, "Backspace")).toMatchObject({ caret: 4 })
+    expect(deleteMentionAtCaret(text, [mention], 4, "Backspace")).toBeUndefined()
+    expect(deleteMentionAtCaret(text, [mention], 4, "Delete")).toMatchObject({ text: "ask ", mentions: [], caret: 4 })
+    expect(deleteMentionAtCaret(text, [mention], 2, "Delete")).toBeUndefined()
+  })
+
+  it("keeps the next file as a chip when deleting the first of two adjacent file mentions", () => {
+    const first = insertMention("", 0, 0, file)
+    const second = insertMention(first.text, first.caret, first.caret, {
+      occurrenceId: "other",
+      attachment: { type: "mention_file", path: "todo.md" },
+    })
+    const mentions = [first.mention, second.mention]
+    const expected = {
+      text: "@todo.md ",
+      mentions: [{ ...second.mention, placement: { _tag: "inline", start: 0, end: 8 } }],
+      caret: 0,
+    }
+    expect(deleteMentionAtCaret(second.text, mentions, first.caret, "Backspace")).toEqual(expected)
+    expect(deleteMentionAtCaret(second.text, mentions, 0, "Delete")).toEqual(expected)
   })
 
   it("opens the skill picker for $ at the start of any word, but not for money or inside words", () => {
@@ -61,8 +77,8 @@ describe("inline mentions", () => {
   it("moves mentions after text inserted before them, as + inserts files at the caret, and drops one it splits", () => {
     const { text, mention } = insertMention("see ", 4, 4, file)
     expect(text.slice(4, 13)).toBe("@notes.md")
-    expect(mentionsAfterInsert([mention], 0, 7)[0]!.placement).toEqual({ _tag: "inline", start: 11, end: 20 })
-    expect(mentionsAfterInsert([mention], text.length, 7)).toEqual([mention])
-    expect(mentionsAfterInsert([mention], 6, 7)).toEqual([])
+    expect(mentionsAfterEdit([mention], 0, 0, 7)[0]!.placement).toEqual({ _tag: "inline", start: 11, end: 20 })
+    expect(mentionsAfterEdit([mention], text.length, text.length, 7)).toEqual([mention])
+    expect(mentionsAfterEdit([mention], 6, 6, 7)).toEqual([])
   })
 })
